@@ -96,7 +96,100 @@ export const CITIES = [
   { name: 'Accra, Ghana', lat: 5.6037, lng: -0.1870 },
   { name: 'Casablanca, Morocco', lat: 33.5731, lng: -7.5898 },
   { name: 'Tunis, Tunisia', lat: 36.8065, lng: 10.1815 },
-  { name: 'Algiers, Algeria', lat: 36.7538, lng: 3.0588 }
+  { name: 'Algiers, Algeria', lat: 36.7538, lng: 3.0588 },
+
+  /* --- Additional major cities (order: Africa, Americas, Europe, Asia, Oceania) --- */
+  /* Saudi Arabia (expanded) */
+  { name: 'Riyadh, Saudi Arabia', lat: 24.7136, lng: 46.6753 },
+  { name: 'Jeddah, Saudi Arabia', lat: 21.4858, lng: 39.1925 },
+  { name: 'Mecca, Saudi Arabia', lat: 21.4225, lng: 39.8262 },
+  { name: 'Medina, Saudi Arabia', lat: 24.4672, lng: 39.6151 },
+  { name: 'Dammam, Saudi Arabia', lat: 26.4333, lng: 50.1053 },
+  { name: 'Khobar, Saudi Arabia', lat: 26.3608, lng: 50.2102 },
+  { name: 'Makkah Al-Mukarramah', lat: 21.4225, lng: 39.8262 },
+  { name: 'Al-Madinah Al-Munawwarah', lat: 24.4672, lng: 39.6151 },
+
+  /* Other Gulf states */
+  { name: 'Dubai, UAE', lat: 25.2048, lng: 55.2708 },
+  { name: 'Abu Dhabi, UAE', lat: 24.4539, lng: 54.3773 },
+  { name: 'Doha, Qatar', lat: 25.2854, lng: 51.5310 },
+  { name: 'Kuwait City, Kuwait', lat: 29.3759, lng: 47.9774 },
+  { name: 'Manama, Bahrain', lat: 26.2285, lng: 50.5860 },
+  { name: 'Muscat, Oman', lat: 23.5880, lng: 58.3829 },
+
+  /* Africa (expanded) */
+  { name: 'Lagos, Nigeria', lat: 6.4500, lng: 3.4000 },
+  { name: 'Kano, Nigeria', lat: 12.0000, lng: 8.5000 },
+  { name: 'Ibadan, Nigeria', lat: 7.3700, lng: 3.9300 },
+  { name: 'Nairobi, Kenya', lat: -1.2921, lng: 36.8219 },
+  { name: 'Mombasa, Kenya', lat: -4.0500, lng: 39.6700 },
+  { name: 'Cairo, Egypt', lat: 30.0444, lng: 31.2357 },
+  { name: 'Alexandria, Egypt', lat: 31.2001, lng: 29.9187 },
+  { name: 'Casablanca, Morocco', lat: 33.5731, lng: -7.5898 },
+  { name: 'Tunis, Tunisia', lat: 36.8065, lng: 10.1815 },
+  { name: 'Algiers, Algeria', lat: 36.7538, lng: 3.0588 },
+  { name: 'Casablanca', lat: 33.5731, lng: -7.5898 },
+
+  /* Americas (expanded) */
+  { name: 'Mexico City, Mexico', lat: 19.4326, lng: -99.1332 },
+  { name: 'Guadalajara, Mexico', lat: 20.6597, lng: -103.3496 },
+  { name: 'Monterrey, Mexico', lat: 25.6866, lng: -100.3199 },
+  { name: 'Lima, Peru', lat: -12.0464, lng: -77.0428 },
+  { name: 'Rio de Janeiro, Brazil', lat: -22.9068, lng: -43.1729 },
+  { name: 'São Paulo, Brazil', lat: -23.5505, lng: -46.6333 },
+  { name: 'Buenos Aires, Argentina', lat: -34.6037, lng: -58.3816 },
+  { name: 'Santiago, Chile', lat: -33.4489, lng: -70.6693 },
+  { name: 'Bogotá, Colombia', lat: 4.7110, lng: -74.0721 },
+
+  /* Europe (expanded) */
+  { name: 'London, UK', lat: 51.5074, lng: -0.1278 },
+  { name: 'Birmingham, UK', lat: 52.4800, lng: -1.8998 },
+  { name: 'Manchester, UK', lat: 53.4808, lng: -2.2426 },
+  { name: 'Glasgow, UK', lat: 55.8642, lng: -4.2512 },
+  { name: 'Paris, France', lat: 48.8566, lng: 2.3522 },
+  { name: 'Lyon, France', lat: 45.7578, lng: 4.8350 },
+  { name: 'Marseille, France', lat: 43.2965, lng: 5.3698 },
+  { name: 'Berlin, Germany', lat: 52.5200, lng: 13.4050 },
+  { name: 'Munich, Germany', lat: 48.1351, lng: 11.5820 },
+  { name: 'Hamburg, Germany', lat: 53.5511, lng: 9.9937 },
+  { name: 'Rome, Italy', lat: 41.9028, lng: 12.4964 },
+  { name: 'Milan, Italy', lat: 45.4642, lng: 9.1900 },
+  { name: 'Naples, Italy', lat: 40.8522, lng: 14.2556 },
+  { name: 'Barcelona, Spain', lat: 41.3874, lng: 2.1686 },
+  { name: 'Madrid, Spain', lat: 40.4168, lng: -3.7038 },
+  { name: 'Valencia, Spain', lat: 39.4698, lng: -0.3774 },
+  { name: 'Lisbon, Portugal', lat: 38.7223, lng: -9.1393 },
+  { name: 'Porto, Portugal', lat: 41.1496, lng: -8.6109 },
+
+  /* Asia (expanded) */
+  { name: 'Delhi, India', lat: 28.7041, lng: 77.1025 },
+  { name: 'Mumbai, India', lat: 19.0760, lng: 72.8777 },
+  { name: 'Bengaluru, India', lat: 12.9716, lng: 77.5946 },
+  { name: 'Kolkata, India', lat: 22.5726, lng: 88.3639 },
+  { name: 'Chennai, India', lat: 13.0827, lng: 80.2700 },
+  { name: 'Hyderabad, India', lat: 17.3850, lng: 78.4867 },
+  { name: 'Jakarta, Indonesia', lat: -6.2088, lng: 106.8456 },
+  { name: 'Bandung, Indonesia', lat: -6.9175, lng: 107.6191 },
+  { name: 'Bangkok, Thailand', lat: 13.7563, lng: 100.5018 },
+  { name: 'Chiang Mai, Thailand', lat: 18.7882, lng: 98.9855 },
+  { name: 'Hanoi, Vietnam', lat: 21.0278, lng: 105.8342 },
+  { name: 'Ho Chi Minh City, Vietnam', lat: 10.8226, lng: 106.6729 },
+  { name: 'Singapore', lat: 1.3521, lng: 103.8198 },
+  { name: 'Kuala Lumpur, Malaysia', lat: 3.1390, lng: 101.6869 },
+  { name: 'George Town, Malaysia', lat: 5.4125, lng: 100.3322 },
+  { name: 'Manila, Philippines', lat: 14.5995, lng: 120.9842 },
+  { name: 'Cebu City, Philippines', lat: 10.3157, lng: 123.8855 },
+  { name: 'Sydney, Australia', lat: -33.8688, lng: 151.2093 },
+  { name: 'Melbourne, Australia', lat: -37.8136, lng: 144.9631 },
+  { name: 'Brisbane, Australia', lat: -27.4706, lng: 153.0211 },
+  { name: 'Auckland, New Zealand', lat: -36.8509, lng: 174.7645 },
+  { name: 'Wellington, New Zealand', lat: -41.2865, lng: 174.7762 },
+
+  /* Canada (expanded) */
+  { name: 'Toronto, Canada', lat: 43.6532, lng: -79.3832 },
+  { name: 'Montreal, Canada', lat: 45.5017, lng: -73.5673 },
+  { name: 'Vancouver, Canada', lat: 49.2827, lng: -123.1207 },
+  { name: 'Calgary, Canada', lat: 51.0447, lng: -114.0719 },
 ];
 
 /** Stable 32-bit hash so an unknown city always lands in the same place. */
