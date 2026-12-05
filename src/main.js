@@ -89,20 +89,27 @@ document.addEventListener('DOMContentLoaded', async () => {
   // This can be created via Firebase CLI or Console.
   // For quick setup, the dashboard checks the signed-in user's UID below.
   const ADMIN_UID = 'vjcyI3HNmvNEPp3DVICO1qBctKm2';
-  const isAdminUser = isRegistered(currentUser())
-    && currentUser().uid
-    && currentUser().uid === ADMIN_UID;
 
-  // If the signed-in user is an admin, add dashboard button to the header
-  if (isAdminUser && isRegistered(currentUser())) {
+  /** Check if the current user is the admin and update the header button. */
+  function updateAdminButton() {
+    const user = currentUser();
+    const isAdmin = isRegistered(user)
+      && user.uid
+      && user.uid === ADMIN_UID;
+
     const header = document.querySelector('.auth-user');
-    if (header) {
+    if (!header) return;
+
+    // Remove existing admin button if present
+    const existingBtn = header.querySelector('.admin-dashboard-btn');
+    if (existingBtn) existingBtn.remove();
+
+    if (isAdmin) {
       const adminBtn = document.createElement('button');
-      adminBtn.className = 'view-btn';
+      adminBtn.className = 'view-btn admin-dashboard-btn';
       adminBtn.title = 'Open admin dashboard';
       adminBtn.innerHTML = '<span>🔧</span><span>Dashboard</span>';
       adminBtn.addEventListener('click', () => showAdminDashboard(ui, store));
-      // Insert after the existing auth user display
       const existingAvatar = header.querySelector('.auth-avatar');
       if (existingAvatar) {
         existingAvatar.parentElement.appendChild(adminBtn);
@@ -112,7 +119,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  const mode = await store.init();
+  // Initial check
+  updateAdminButton();
+
+  // Re-check whenever auth state changes
+  onAuthChange((user) => {
+    if (!isRegistered(user)) return;
+    updateAdminButton();
+    // Also re-init store when register state changes
+    store.init();
+  });
   console.log(`🌍 Globe Diary data mode: ${mode}`);
 
   // Re-establish the realtime stream whenever a REGISTERED identity changes.
