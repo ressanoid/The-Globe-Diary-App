@@ -16,8 +16,9 @@ import {
   currentUser,
   updateDisplayName
 } from './auth.js';
-import { isAiAvailable, splitDay } from './ai.js';
+import { heuristicSplit } from './ai.js';
 import { splitIntoDays, saveMoments } from './import.js';
+import { CITIES } from './cities.js';
 
 export class UIManager {
   constructor(store, globe) {
@@ -31,11 +32,72 @@ export class UIManager {
     this.reviewerRole = null;
     this.reviewerRenderToken = 0;
 
+    this.initStoreErrors();
     this.initCheckInButton();
     this.initComposeButton();
     this.initImportButton();
     this.initAuthControls();
     this.initMobileMenu();
+  }
+
+  /**
+   * Surface persistence failures instead of silently losing a write. The store
+   * rolls the optimistic change back before emitting, so the banner explains
+   * why the entry disappeared.
+   */
+  initStoreErrors() {
+    if (typeof this.store.onError !== 'function') return;
+    this.store.onError((error, context = {}) => this.showStoreError(error, context));
+  }
+
+  showStoreError(error, context = {}) {
+    const messages = {
+      entries: 'Could not save to the cloud. Your last change was rolled back.',
+      reaction: 'Could not save your reaction. Please try again.',
+      init: 'Cloud sync is unavailable right now — using this device only.',
+      snapshot: 'Live updates were interrupted. Reconnecting may help.',
+      local: 'This device could not store your diary locally.',
+      profile: 'Could not save your profile. Please try again.',
+      publish: 'Could not publish that entry. It is still private.',
+      unpublish: 'Could not unpublish that entry. Please try again.',
+      report: 'Could not send the report. Please try again.',
+      invite: 'That invite link is not valid. Ask for a fresh one.'
+    };
+    const message = messages[context.operation] || 'Something went wrong saving to the cloud.';
+
+    let banner = document.getElementById('store-error-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'store-error-banner';
+      banner.className = 'store-error-banner';
+      banner.setAttribute('role', 'alert');
+      document.body.appendChild(banner);
+    }
+    banner.textContent = message;
+    banner.hidden = false;
+
+    clearTimeout(this._storeErrorTimer);
+    this._storeErrorTimer = setTimeout(() => {
+      banner.hidden = true;
+    }, 8000);
+
+    console.warn('Store error:', context.operation || 'unknown', error);
+  }
+
+  /** Small, non-blocking success message. */
+  showToast(message) {
+    let toast = document.getElementById('app-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'app-toast';
+      toast.className = 'app-toast';
+      toast.setAttribute('role', 'status');
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.hidden = false;
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
   }
 
   // --- 1. Author Journey Timeline Modal ---
@@ -51,7 +113,7 @@ export class UIManager {
     const isSingleEntry = authorEntries.length <= 1;
 
     // Format destination badge
-    let locationBadge = `📍 ${entry.locationName}`;
+    let locationBadge = `📍 ${this.escapeHtml(entry.locationName)}`;
     if (entry.destination === 'moon') locationBadge = '🌕 Lunar Surface Beacon';
     if (entry.destination === 'shooting-star') locationBadge = '💫 Shooting Star Wish';
 
@@ -113,7 +175,7 @@ export class UIManager {
           
           <div class="modal-header">
             <div class="author-meta">
-              <div class="author-avatar">${entry.author.charAt(0).toUpperCase()}</div>
+              <div class="author-avatar">${this.escapeHtml(entry.author.charAt(0).toUpperCase())}</div>
               <div>
                 <h2 class="author-name">${this.escapeHtml(entry.author)}</h2>
                 <div class="author-location">${locationBadge}</div>
@@ -129,17 +191,17 @@ export class UIManager {
 
             <!-- Empathetic Reaction Buttons -->
             <div class="reactions-container" id="reactions-bar">
-              <button class="reaction-btn" data-reaction="notAlone">
+              <button class="reaction-btn ${entry.myReaction === 'notAlone' ? 'active' : ''}" data-reaction="notAlone" aria-pressed="${entry.myReaction === 'notAlone'}">
                 <span class="rx-icon">💙</span>
                 <span class="rx-label">You're Not Alone</span>
                 <span class="rx-count" id="count-notAlone">${entry.reactions?.notAlone || 0}</span>
               </button>
-              <button class="reaction-btn" data-reaction="warmth">
+              <button class="reaction-btn ${entry.myReaction === 'warmth' ? 'active' : ''}" data-reaction="warmth" aria-pressed="${entry.myReaction === 'warmth'}">
                 <span class="rx-icon">🫂</span>
                 <span class="rx-label">Sending Warmth</span>
                 <span class="rx-count" id="count-warmth">${entry.reactions?.warmth || 0}</span>
               </button>
-              <button class="reaction-btn" data-reaction="strength">
+              <button class="reaction-btn ${entry.myReaction === 'strength' ? 'active' : ''}" data-reaction="strength" aria-pressed="${entry.myReaction === 'strength'}">
                 <span class="rx-icon">✨</span>
                 <span class="rx-label">Strength</span>
                 <span class="rx-count" id="count-strength">${entry.reactions?.strength || 0}</span>
@@ -184,24 +246,27 @@ export class UIManager {
       if (e.target === backdrop) closeModal();
     });
 
-    // Wire up reactions
+    // Wire up reactions. One anonymous reaction per user; tapping the same
+    // type again removes it.
     const reactionBtns = backdrop.querySelectorAll('.reaction-btn');
     reactionBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         const type = btn.dataset.reaction;
         const updated = this.store.addReaction(entry.id, type);
         if (updated) {
-          const countSpan = document.getElementById(`count-${type}`);
-          if (countSpan) countSpan.textContent = updated.reactions[type];
+          reactionBtns.forEach((button) => {
+            const reaction = button.dataset.reaction;
+            const active = updated.myReaction === reaction;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+            const countSpan = document.getElementById(`count-${reaction}`);
+            if (countSpan) countSpan.textContent = updated.reactions[reaction] || 0;
+          });
           btn.classList.add('reacted-pulse');
           setTimeout(() => btn.classList.remove('reacted-pulse'), 450);
         }
       });
     });
-
-    // Reveal the author's own private review replies asynchronously (no-op for
-    // anyone who is not the signed-in author of this entry).
-    this.loadMyReviews(entry.id);
   }
 
   // --- 2. Reflection Composer Modal (`+` button) ---
@@ -215,6 +280,9 @@ export class UIManager {
   }
 
   showComposeModal() {
+    const signedIn = isRegistered(currentUser());
+    const pseudonym = this.store.getProfile()?.pseudonym || displayNameOf(currentUser()) || 'Anonymous';
+
     this.mountRoot.innerHTML = `
       <div class="modal-backdrop" id="compose-modal-backdrop">
         <div class="modal-card">
@@ -223,14 +291,15 @@ export class UIManager {
           <div class="modal-header">
             <div>
               <h2 class="author-name">Record a Reflection</h2>
-              <p class="author-location">Your words will shine on the globe or into the cosmos</p>
+              <p class="author-location">Private by default. You choose what to publish.</p>
             </div>
           </div>
 
           <form id="compose-form" class="modal-content-scroll">
             <div class="form-group">
-              <label for="author-input">Your Preferred Name / Handle</label>
-              <input type="text" id="author-input" class="form-control" placeholder="e.g. Nasser, StarSeeker, or leave blank for Anonymous" />
+              <label>Writing as</label>
+              <div class="pseudonym-display">${this.escapeHtml(pseudonym)}</div>
+              <p class="hint-text">Your pseudonym is the only name anyone else sees. Change it in Settings → Edit handle.</p>
             </div>
 
             <div class="form-group">
@@ -291,13 +360,29 @@ export class UIManager {
 
             <!-- Earth Location Input (visible when earth selected) -->
             <div class="form-group" id="earth-city-group">
-              <label for="city-input">City / Location</label>
-              <input type="text" id="city-input" class="form-control" value="Cairo, Egypt" placeholder="e.g. Cairo, Tokyo, London, Paris" />
+              <label for="city-input">City</label>
+              <input type="text" id="city-input" class="form-control" list="city-options"
+                     placeholder="Start typing a city, e.g. Cairo, Tokyo, London" autocomplete="off" />
+              <datalist id="city-options">
+                ${CITIES.map((city) => `<option value="${this.escapeHtml(city.name)}"></option>`).join('')}
+              </datalist>
+              <p class="hint-text">City only. Exact GPS coordinates are never stored.</p>
+            </div>
+
+            <!-- Explicit publish toggle with an exact payload preview. -->
+            <div class="form-group publish-group">
+              <label class="publish-toggle" for="publish-toggle">
+                <input type="checkbox" id="publish-toggle" />
+                <span>Publish to the globe and Shared timeline</span>
+              </label>
+              <div id="publish-preview" class="publish-preview" hidden></div>
+              <p class="hint-text">Leave this off and only you can read it.</p>
             </div>
 
             <!-- Optional, private "ask for a gentle review" control.
-                 Everything here is optional: leaving it untouched just vents. -->
-            <div class="form-group">
+                 Cut from the closed beta: the reviewer queue has no verified
+                 identity or crisis process yet. Kept hidden for a later release. -->
+            <div class="form-group" hidden>
               <label>Ask for a gentle review? <span class="optional-tag">(Totally optional)</span></label>
               <p class="hint-text">Some days feel heavier than words can hold. If you'd like, a kind human can read this and reply privately — or simply leave it below and vent, exactly as you are.</p>
               <div class="feeling-selector" id="review-target-selector">
@@ -307,14 +392,14 @@ export class UIManager {
               </div>
             </div>
 
-            <div class="form-group" id="review-note-group">
+            <div class="form-group" id="review-note-group" hidden>
               <label for="review-note">Anything you'd like them to know? <span class="optional-tag">(Optional)</span></label>
               <input type="text" id="review-note" class="form-control" maxlength="280" placeholder="A line or two, in your own words" />
             </div>
 
             <div class="composer-actions">
               <button type="submit" class="submit-entry-btn">
-                <span>Release Into The World</span>
+                <span>Save Reflection</span>
                 <span>✨</span>
               </button>
             </div>
@@ -328,28 +413,6 @@ export class UIManager {
     const form = document.getElementById('compose-form');
     const feelingPills = backdrop.querySelectorAll('#feeling-selector .feeling-pill');
     let selectedFeeling = '';
-    let composerCoords = null;
-
-    // Prefill the handle with the signed-in display name (if any)
-    const authorInput = document.getElementById('author-input');
-    const activeUser = currentUser();
-    if (authorInput && isRegistered(activeUser)) {
-      authorInput.value = displayNameOf(activeUser);
-    }
-
-    // Default the reflection's location to the user's current position when the
-    // browser can provide it, so entries land where the writer actually is.
-    const cityInput = document.getElementById('city-input');
-    if (cityInput && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          composerCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          cityInput.value = 'My Location';
-        },
-        () => { /* keep the default city text */ },
-        { timeout: 8000, maximumAge: 60000 }
-      );
-    }
 
     // Feeling selection toggle
     feelingPills.forEach((pill) => {
@@ -365,22 +428,33 @@ export class UIManager {
       });
     });
 
-    // Optional review-target selection — independent of the feeling pills, and
-    // always toggleable back off so nobody is forced to ask for a review.
-    const reviewTargetPills = backdrop.querySelectorAll('#review-target-selector .feeling-pill');
-    let selectedTarget = '';
-    reviewTargetPills.forEach((pill) => {
-      pill.addEventListener('click', () => {
-        if (pill.classList.contains('active')) {
-          pill.classList.remove('active');
-          selectedTarget = '';
-        } else {
-          reviewTargetPills.forEach((p) => p.classList.remove('active'));
-          pill.classList.add('active');
-          selectedTarget = pill.dataset.target;
-        }
-      });
-    });
+    const cityInput = document.getElementById('city-input');
+    const publishToggle = document.getElementById('publish-toggle');
+    const publishPreview = document.getElementById('publish-preview');
+
+    const updatePublishPreview = () => {
+      if (!publishPreview) return;
+      if (!publishToggle?.checked) {
+        publishPreview.hidden = true;
+        publishPreview.innerHTML = '';
+        return;
+      }
+      const text = document.getElementById('reflection-text').value.trim();
+      const destination = form.querySelector('input[name="destination"]:checked').value;
+      const city = cityInput.value.trim()
+        || (destination === 'earth' ? 'Add a city below' : (destination === 'moon' ? 'Lunar Surface' : 'Shooting Star Orbit'));
+      publishPreview.hidden = false;
+      publishPreview.innerHTML = `
+        <p class="publish-preview-title">Exactly what becomes public:</p>
+        <p><strong>${this.escapeHtml(pseudonym)}</strong> · ${this.escapeHtml(city)}${selectedFeeling ? ` · ${this.escapeHtml(selectedFeeling)}` : ''}</p>
+        <p class="publish-preview-text">${this.escapeHtml(text || 'Your reflection text')}</p>
+        <p class="hint-text">No email, no owner ID, and no coordinates are included.</p>
+      `;
+    };
+
+    publishToggle?.addEventListener('change', updatePublishPreview);
+    document.getElementById('reflection-text')?.addEventListener('input', updatePublishPreview);
+    cityInput?.addEventListener('input', updatePublishPreview);
 
     // Destination toggle
     const earthGroup = document.getElementById('earth-city-group');
@@ -407,109 +481,78 @@ export class UIManager {
     // Submit handler
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const warning = document.getElementById('text-warning');
+      const submitBtn = form.querySelector('button[type="submit"]');
       const text = document.getElementById('reflection-text').value.trim();
-      const author = document.getElementById('author-input').value.trim() || 'Anonymous';
       const destination = form.querySelector('input[name="destination"]:checked').value;
-      const city = document.getElementById('city-input').value.trim() || 'Global Earth';
-      // Read the optional review note now: the modal is cleared before the
-      // private request is sent, so the input no longer exists afterwards.
-      const reviewNote = document.getElementById('review-note').value.trim();
+      const city = cityInput.value.trim();
+      const publish = Boolean(publishToggle?.checked);
 
       if (!text) {
-        const warning = document.getElementById('text-warning');
-        warning.textContent = 'Please write a reflection or feeling before releasing.';
+        warning.textContent = 'Please write a reflection or feeling before saving.';
         return;
       }
 
-      // Sign-in is required to publish (anonymous sign-in is disabled and the
-      // Firestore rules require an authenticated owner). Gate before writing.
+      if (destination === 'earth' && !city) {
+        warning.textContent = 'Please add a city so the reflection can be placed on the globe.';
+        cityInput?.focus();
+        return;
+      }
+
       if (!isRegistered(currentUser())) {
-        const warning = document.getElementById('text-warning');
-        warning.textContent = 'Please sign in to release your reflection.';
+        warning.textContent = 'Please sign in to save your reflection.';
         this.showAuthModal('signin');
         return;
       }
 
-      // Approximate coordinates based on city or random Earth spot
-      let lat = 30.0444;
-      let lng = 31.2357;
-      if (destination === 'earth') {
-        if (city.toLowerCase() === 'my location' && composerCoords) {
-          lat = composerCoords.lat;
-          lng = composerCoords.lng;
-        } else {
-        const cityLower = city.toLowerCase();
-        if (cityLower.includes('cairo') || cityLower.includes('egypt')) { lat = 30.0444; lng = 31.2357; }
-        else if (cityLower.includes('tokyo') || cityLower.includes('japan')) { lat = 35.6762; lng = 139.6503; }
-        else if (cityLower.includes('london') || cityLower.includes('uk')) { lat = 51.5074; lng = -0.1278; }
-        else if (cityLower.includes('paris')) { lat = 48.8566; lng = 2.3522; }
-        else if (cityLower.includes('york')) { lat = 40.7128; lng = -74.0060; }
-        else if (cityLower.includes('sydney')) { lat = -33.8688; lng = 151.2093; }
-        else if (cityLower.includes('dubai') || cityLower.includes('uae')) { lat = 25.2048; lng = 55.2708; }
-        else if (cityLower.includes('riyadh') || cityLower.includes('saudi')) { lat = 24.7136; lng = 46.6753; }
-        else {
-          // Semi-random scatter around Mediterranean / Northern hemisphere
-          lat = 20 + Math.random() * 35;
-          lng = -20 + Math.random() * 80;
-        }
-        }
+      if (needsEmailVerification(currentUser())) {
+        warning.textContent = 'Please verify your email before saving a reflection.';
+        return;
       }
 
-      const newEntry = {
-        id: `entry_${Date.now()}`,
-        author,
-        text,
-        feeling: selectedFeeling || '',
-        destination,
-        locationName: destination === 'moon' ? 'Lunar Surface' : (destination === 'shooting-star' ? 'Shooting Star Orbit' : city),
-        lat: destination === 'earth' ? lat : null,
-        lng: destination === 'earth' ? lng : null,
-        starPosition: destination === 'shooting-star' ? {
-          x: -120 + (Math.random() - 0.5) * 80,
-          y: 90 + Math.random() * 40,
-          z: -80 + (Math.random() - 0.5) * 60
-        } : null,
-        timestamp: new Date().toISOString(),
-        reactions: { notAlone: 1, warmth: 1, strength: 1 }
-      };
-
-      const created = this.store.addEntry(newEntry);
-
-      // Re-render globe pins
-      const allEntries = this.store.getAllEntries();
-      this.globe.renderEntries(allEntries);
-
-      // Focus camera on the new pin or celestial body
-      if (destination === 'earth') {
-        this.globe.focusOnCoordinates(lat, lng);
-      } else if (destination === 'moon') {
-        this.globe.setFocusTarget('moon');
-      } else if (destination === 'shooting-star') {
-        this.globe.setFocusTarget('stars');
+      if (!this.store.isApproved()) {
+        warning.textContent = 'Your account is waiting for beta approval. Ask for a fresh invite link.';
+        return;
       }
 
-      // Keep the celestial focus tabs in sync with the new camera target
-      const focusTarget = destination === 'moon'
-        ? 'moon'
-        : (destination === 'shooting-star' ? 'stars' : 'earth');
-      document.querySelectorAll('.target-btn').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.target === focusTarget);
-      });
+      if (submitBtn) submitBtn.disabled = true;
+      warning.textContent = publish ? 'Publishing your reflection…' : 'Saving privately…';
 
-      closeModal();
+      try {
+        const created = await this.store.addEntry({
+          text,
+          feeling: selectedFeeling || '',
+          destination,
+          city,
+          publish
+        });
 
-      // Entirely optional: only send a private review request when a target was
-      // chosen. With no target we create nothing and simply let them vent.
-      if (selectedTarget) {
-        try {
-          await this.store.createReviewRequest({
-            entryId: created.id,
-            target: selectedTarget,
-            note: reviewNote
+        this.globe.renderEntries(this.store.getAllEntries());
+
+        if (publish && created) {
+          if (destination === 'earth' && created.lat != null) {
+            this.globe.focusOnCoordinates(created.lat, created.lng);
+          } else if (destination === 'moon') {
+            this.globe.setFocusTarget('moon');
+          } else if (destination === 'shooting-star') {
+            this.globe.setFocusTarget('stars');
+          }
+
+          const focusTarget = destination === 'moon'
+            ? 'moon'
+            : (destination === 'shooting-star' ? 'stars' : 'earth');
+          document.querySelectorAll('.target-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.target === focusTarget);
           });
-        } catch (error) {
-          console.warn('Could not send the review request:', error);
         }
+
+        closeModal();
+        this.showToast(publish
+          ? 'Published. You can unpublish any time from My Journal.'
+          : 'Saved privately in My Journal.');
+      } catch (error) {
+        warning.textContent = error?.message || 'Could not save your reflection. Please try again.';
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
@@ -517,13 +560,11 @@ export class UIManager {
   // --- Account: sign in / signed-in identity ---
   initAuthControls() {
     this.renderAuthControls(currentUser());
-    this.evaluateReviewerAccess(currentUser());
     onAuthChange(async (user) => {
       // A verification link is clicked in another tab, so re-read the profile to
       // pick up `emailVerified` without needing a hard refresh.
       const fresh = needsEmailVerification(user) ? await refreshUser(user) : user;
       this.renderAuthControls(fresh);
-      this.evaluateReviewerAccess(fresh);
     });
   }
 
@@ -532,7 +573,7 @@ export class UIManager {
     if (!container) return;
 
     if (isRegistered(user)) {
-      const name = displayNameOf(user);
+      const name = this.store.getProfile()?.pseudonym || displayNameOf(user);
       const unverified = needsEmailVerification(user);
       container.innerHTML = `
         <div class="auth-user" title="${this.escapeHtml(user.email || name)}">
@@ -634,7 +675,7 @@ export class UIManager {
       <div class="mobile-menu-user">
         <span class="mobile-menu-avatar">${this.escapeHtml(initialOf(user))}</span>
         <div class="mobile-menu-userinfo">
-          <span class="mobile-menu-username">${this.escapeHtml(displayNameOf(user))}</span>
+          <span class="mobile-menu-username">${this.escapeHtml(this.store.getProfile()?.pseudonym || displayNameOf(user))}</span>
           <span class="mobile-menu-email">${this.escapeHtml(user.email || '')}</span>
         </div>
       </div>
@@ -651,7 +692,7 @@ export class UIManager {
       </button>
       <div class="mobile-menu-divider"></div>
       <button class="mobile-menu-item" data-action="location">
-        <span class="item-icon">📍</span><span>My Location</span>
+        <span class="item-icon">🌍</span><span>Reset View</span>
       </button>
       <button class="mobile-menu-item" data-action="import">
         <span class="item-icon">📥</span><span>Import Journal</span>
@@ -659,10 +700,6 @@ export class UIManager {
       <button class="mobile-menu-item" data-action="checkin">
         <span class="item-icon">💙</span><span>Check In</span>
       </button>
-      ${this.reviewerRole ? `
-      <button class="mobile-menu-item" data-action="reviewQueue">
-        <span class="item-icon">💬</span><span>Review Queue</span>
-      </button>` : ''}
       <div class="mobile-menu-divider"></div>
       ${signedIn ? `
         <button class="mobile-menu-item" data-action="myJournal">
@@ -710,11 +747,6 @@ export class UIManager {
           case 'location': trigger('reset-view-btn'); break;
           case 'import': trigger('import-btn'); break;
           case 'checkin': trigger('checkin-btn'); break;
-          case 'reviewQueue': {
-            const b = document.getElementById('review-queue-btn');
-            if (b) b.click();
-            break;
-          }
           case 'myJournal': this.showMyJournal(); break;
           case 'editHandle': this.showProfileModal(); break;
           case 'verifyEmail': {
@@ -746,30 +778,98 @@ export class UIManager {
       this.showAuthModal('signin');
       return;
     }
-    const handle = displayNameOf(user);
-    const mine = this.store.getAuthorEntries(handle);
-    if (mine.length === 0) {
-      window.alert('You haven\'t written any reflections yet. Share one to start your journal.');
-      return;
-    }
-    this.showAuthorModal(mine[0].id);
+
+    const entries = this.store.getMyEntries();
+    const pseudonym = this.store.getProfile()?.pseudonym || displayNameOf(user);
+    const listHtml = entries.length === 0
+      ? '<p class="hint-text">Nothing here yet. Write a reflection and it will stay private until you publish it.</p>'
+      : entries.map((entry) => {
+        const isPublished = entry.visibility === 'published';
+        const date = new Date(entry.timestamp).toLocaleDateString(undefined, {
+          year: 'numeric', month: 'short', day: 'numeric'
+        });
+        const place = entry.destination === 'earth'
+          ? entry.city
+          : (entry.destination === 'moon' ? 'Lunar Surface' : 'Shooting Star Orbit');
+        return `
+          <div class="journal-entry" data-id="${this.escapeHtml(entry.id)}">
+            <div class="import-moment-row">
+              <span class="import-moment-datelabel">${this.escapeHtml(date)} · ${this.escapeHtml(place)}</span>
+              <span class="journal-visibility ${isPublished ? 'is-public' : ''}">${isPublished ? 'Published' : 'Private'}</span>
+            </div>
+            <p class="timeline-body">${this.escapeHtml(entry.text)}</p>
+            <div class="journal-entry-actions">
+              <button class="view-btn" data-journal-action="${isPublished ? 'unpublish' : 'publish'}" data-id="${this.escapeHtml(entry.id)}">
+                ${isPublished ? 'Unpublish' : 'Publish'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+    this.mountRoot.innerHTML = `
+      <div class="modal-backdrop" id="journal-modal-backdrop">
+        <div class="modal-card">
+          <button class="modal-close" id="journal-close-btn" aria-label="Close">&times;</button>
+          <div class="modal-header">
+            <div>
+              <h2 class="author-name">My Journal</h2>
+              <p class="author-location">Writing as ${this.escapeHtml(pseudonym)}. Private by default — only you can read unpublished entries.</p>
+            </div>
+          </div>
+          <div class="modal-content-scroll">
+            <div class="timeline-feed">${listHtml}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const backdrop = document.getElementById('journal-modal-backdrop');
+    const close = () => { this.mountRoot.innerHTML = ''; };
+    document.getElementById('journal-close-btn')?.addEventListener('click', close);
+    backdrop?.addEventListener('click', (event) => {
+      if (event.target === backdrop) close();
+    });
+
+    backdrop?.querySelectorAll('[data-journal-action]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const id = button.dataset.id;
+        button.disabled = true;
+        try {
+          if (button.dataset.journalAction === 'publish') {
+            await this.store.publishEntry(id);
+            this.showToast('Published to the globe and Shared timeline.');
+          } else {
+            await this.store.unpublishEntry(id);
+            this.showToast('Unpublished. It is private again.');
+          }
+          this.globe.renderEntries(this.store.getAllEntries());
+          this.showMyJournal();
+        } catch (error) {
+          button.disabled = false;
+          this.showStoreError(error, { operation: button.dataset.journalAction });
+        }
+      });
+    });
   }
 
   showProfileModal() {
     const user = currentUser();
     if (!isRegistered(user)) return;
-    const current = displayNameOf(user);
+    const current = this.store.getProfile()?.pseudonym || displayNameOf(user);
+    const approved = this.store.isApproved();
     this.mountRoot.innerHTML = `
       <div class="modal-backdrop" id="profile-modal-backdrop">
         <div class="modal-card">
           <button class="modal-close" id="profile-close-btn" aria-label="Close">&times;</button>
-          <h2 class="author-name">Edit your handle</h2>
-          <p class="author-location">This name appears on everything you share, so people know it's really you.</p>
+          <h2 class="author-name">Edit your pseudonym</h2>
+          <p class="author-location">This is the only name anyone else sees on published entries.</p>
+          ${approved ? '' : '<p class="hint-text error-text">This account is not approved for the beta yet. Ask for a fresh invite link.</p>'}
           <form id="profile-form">
             <div class="form-group">
-              <label for="profile-handle">Handle</label>
+              <label for="profile-handle">Pseudonym</label>
               <input type="text" id="profile-handle" class="form-control" required maxlength="40"
-                     value="${this.escapeHtml(current)}" placeholder="e.g. Nasser, StarSeeker" autocomplete="nickname" />
+                     value="${this.escapeHtml(current)}" placeholder="e.g. QuietComet42" autocomplete="nickname" />
             </div>
             <div id="profile-error" class="hint-text"></div>
             <div class="composer-actions">
@@ -805,9 +905,11 @@ export class UIManager {
       const submitBtn = form.querySelector('button[type="submit"]');
       if (submitBtn) submitBtn.disabled = true;
       try {
-        await updateDisplayName(value);
+        await this.store.saveProfile({ pseudonym: value });
+        try { await updateDisplayName(value); } catch { /* profile is the source of truth */ }
         closeModal();
         this.renderAuthControls(currentUser());
+        this.showToast('Pseudonym updated.');
       } catch (err) {
         errorEl.textContent = err?.message || 'Could not save your handle. Please try again.';
         errorEl.classList.add('error-text');
@@ -817,6 +919,173 @@ export class UIManager {
 
     // Focus the input for quick editing.
     setTimeout(() => input?.focus(), 50);
+  }
+
+  /** Full-screen gate for accounts that cannot use the beta yet. */
+  showAccountGate(reason = 'approval') {
+    const messages = {
+      approval: {
+        title: 'Your invite is not active yet',
+        body: 'The beta is invite-only. Ask for a fresh invite link, then sign in again with that link.'
+      },
+      suspended: {
+        title: 'This account is paused',
+        body: 'An account can be paused after a moderation review. If you think this is a mistake, reply to your invite email.'
+      }
+    };
+    const copy = messages[reason] || messages.approval;
+    this.mountRoot.innerHTML = `
+      <div class="modal-backdrop" id="account-gate-backdrop">
+        <div class="modal-card auth-card">
+          <div class="modal-header">
+            <div>
+              <h2 class="author-name">${this.escapeHtml(copy.title)}</h2>
+              <p class="author-location">${this.escapeHtml(copy.body)}</p>
+            </div>
+          </div>
+          <div class="composer-actions">
+            <button type="button" class="submit-entry-btn" id="account-gate-signout">
+              <span>Sign out</span>
+              <span>⎋</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('account-gate-signout')?.addEventListener('click', async () => {
+      await signOutCompletely();
+      this.mountRoot.innerHTML = '';
+      this.showAuthModal('signin');
+    });
+  }
+
+  /** Onboarding modal: view choice, privacy explainer, crisis disclaimer,
+   *  special-category consent, and 18+ confirmation. */
+  showOnboardingModal() {
+    const profile = this.store.getProfile() || {};
+    const is18Plus = profile.ageConsent || false;
+
+    this.mountRoot.innerHTML = `
+      <div class="modal-backdrop" id="onboarding-backdrop">
+        <div class="modal-card onboarding-card">
+          <button class="modal-close" id="onboarding-close-btn" aria-label="Close">&times;</button>
+          
+          <div class="modal-header">
+            <div>
+              <h2 class="author-name">Welcome to The Globe Diary</h2>
+              <p class="author-location">Choose how you want to share.</p>
+            </div>
+          </div>
+
+          <form id="onboarding-form" class="modal-content-scroll">
+            <div class="form-group">
+              <label>Preferred View</label>
+              <div class="view-options">
+                <label class="view-option">
+                  <input type="radio" name="viewPreference" value="globe" ${profile.viewPreference === 'globe' ? 'checked' : ''} />
+                  <span>3D Globe — See reflections on a global map</span>
+                </label>
+                <label class="view-option">
+                  <input type="radio" name="viewPreference" value="timeline" ${profile.viewPreference === 'timeline' ? 'checked' : ''} />
+                  <span>2D Timeline — Scroll through your journal</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Privacy Notice</label>
+              <p class="hint-text">
+                Your pseudonym is the only name anyone else sees. Private entries never appear on the globe or Shared timeline.<br />
+                You can publish any entry later, and unpublish it at any time.<br />
+                Exact GPS coordinates are never stored — only city-level locations.
+              </p>
+            </div>
+
+            <div class="form-group">
+              <label>Crisis Disclaimer & Resources</p>
+              <p class="hint-text">
+                If you or someone you know is in crisis, please reach out to these resources.<br />
+                This app is not a substitute for professional help.
+              </p>
+            </div>
+
+            <div class="form-group crisis-resources">
+              <h4>Crisis Resources</h4>
+              <ul>
+                <li>🇺🇸 US: Call or text 988 (Suicide & Crisis Lifeline)</li>
+                <li>🇬🇧 UK: Samaritans — 116 123</li>
+                <li>🌍 EU: 112 (Emergency Services)</li>
+                <li>🇦🇪 Gulf: Local emergency numbers vary by country</li>
+              </ul>
+            </div>
+
+            <div class="form-group">
+              <label>
+                <input type="checkbox" ${is18Plus ? 'checked' : ''} id="age-consent" />
+                <span>I confirm I am 18 years or older.</span>
+              </label>
+            </div>
+
+            <div class="form-group special-category">
+              <label>
+                <input type="checkbox" id="special-category-consent" ${profile.specialCategoryConsent ? 'checked' : ''} />
+                <span>I consent to share reflections that may involve special-category topics (mental health, trauma, etc.).</span>
+              </label>
+              <p class="hint-text small">This is optional. Your entry will remain private unless you publish it.</p>
+            </div>
+
+            <div class="form-group">
+              <label>
+                <input type="checkbox" required id="onboarding-consent" />
+                <span>I have read and accepted the privacy policy and terms of service.</span>
+              </label>
+            </div>
+
+            <div class="composer-actions">
+              <button type="submit" class="submit-entry-btn">Complete Onboarding</span>
+              <span>✨</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const backdrop = document.getElementById('onboarding-backdrop');
+    const closeBtn = document.getElementById('onboarding-close-btn');
+    const form = document.getElementById('onboarding-form');
+    const closeModal = () => { this.mountRoot.innerHTML = ''; };
+
+    closeBtn.addEventListener('click', closeModal);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const viewPreference = document.querySelector('input[name="viewPreference"]:checked')?.value || 'globe';
+      const ageConsent = document.getElementById('age-consent')?.checked || false;
+      const specialCategoryConsent = document.getElementById('special-category-consent')?.checked || false;
+      const onboardingConsent = document.getElementById('onboarding-consent')?.checked || false;
+
+      if (!onboardingConsent) {
+        this.showToast('You must accept the privacy policy and terms to continue.');
+        return;
+      }
+
+      // Update profile with onboarding completion
+      try {
+        await this.store.saveProfile({
+          viewPreference,
+          onboardingComplete: true,
+          ageConsent,
+          ageConfirmedAt: new Date().toISOString(),
+          specialCategoryConsent
+        });
+        this.showToast('Onboarding complete. Welcome to The Globe Diary!');
+        this.mountRoot.innerHTML = '';
+      } catch (err) {
+        this.showToast('Could not save onboarding data. Please try again.');
+        console.error(err);
+      }
+    });
   }
 
   showAuthModal(mode = 'signin') {
@@ -835,11 +1104,13 @@ export class UIManager {
           </div>
 
           <form id="auth-form" class="modal-content-scroll">
-            ${isSignUp ? `
-              <div class="form-group">
-                <label for="auth-name">Display name</label>
-                <input type="text" id="auth-name" class="form-control" placeholder="e.g. Nasser, StarSeeker" autocomplete="name" />
-              </div>` : ''}
+            <div class="form-group">
+              <label for="auth-invite">Invite code</label>
+              <input type="text" id="auth-invite" class="form-control"
+                     value="${this.escapeHtml(new URLSearchParams(window.location.search).get('invite') || '')}"
+                     placeholder="Paste the code from your invite" autocomplete="off" />
+              <p class="hint-text">The beta is invite-only. Ask for a fresh link if yours has expired.</p>
+            </div>
 
             <div class="form-group">
               <label for="auth-email">Email</label>
@@ -939,6 +1210,12 @@ export class UIManager {
       });
     }
 
+    const saveInvite = () => {
+      const invite = document.getElementById('auth-invite')?.value.trim();
+      if (!invite) return;
+      try { localStorage.setItem('globe_diary_invite_code', invite); } catch { /* best effort */ }
+    };
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       errorEl.textContent = '';
@@ -946,10 +1223,10 @@ export class UIManager {
 
       const email = document.getElementById('auth-email').value.trim();
       const password = document.getElementById('auth-password').value;
-      const displayName = document.getElementById('auth-name')?.value.trim() || '';
+      saveInvite();
 
       try {
-        if (isSignUp) await signUpWithEmail({ email, password, displayName });
+        if (isSignUp) await signUpWithEmail({ email, password });
         else await signInWithEmail({ email, password });
         closeModal();
       } catch (err) {
@@ -960,6 +1237,7 @@ export class UIManager {
     document.getElementById('google-signin-btn').addEventListener('click', async () => {
       errorEl.textContent = '';
       errorEl.classList.remove('error-text');
+      saveInvite();
       try {
         await signInWithGoogle();
         closeModal();
@@ -1068,7 +1346,7 @@ export class UIManager {
             </div>
 
             <div class="import-actions">
-              <button type="button" class="split-btn" id="import-split-btn">✨ Split with AI</button>
+              <button type="button" class="split-btn" id="import-split-btn">⚙️ Split offline</button>
             </div>
 
             <div id="import-status" class="hint-text" role="status" aria-live="polite"></div>
@@ -1157,20 +1435,16 @@ export class UIManager {
 
       splitBtn.disabled = true;
       saveBtn.disabled = true;
-      setStatus(isAiAvailable()
-        ? 'Asking the AI to split your days into moments…'
-        : 'The AI is unavailable right now — using the built-in splitter…');
+      setStatus('Splitting your days into moments with the offline splitter…');
 
       try {
         const days = splitIntoDays(raw);
-        let usedAi = false;
         const collected = [];
 
         for (const day of days) {
-          // `splitDay` tries Gemini and falls back to the local heuristic itself.
-          const result = await splitDay(day.text, { date: day.dateLabel });
-          if (result.source === 'gemini') usedAi = true;
-          result.moments.forEach((moment) => {
+          // Offline splitter only: no network calls, no AI provider.
+          const dayMoments = heuristicSplit(day.text);
+          dayMoments.forEach((moment) => {
             collected.push({
               text: moment.text,
               feeling: moment.feeling || '',
@@ -1182,13 +1456,10 @@ export class UIManager {
 
         moments = collected;
 
-        // Show the user which engine actually produced the split.
         engineEl.hidden = false;
-        engineEl.textContent = usedAi
-          ? '✨ Split by AI'
-          : '⚙️ Split by the built-in fallback (AI unavailable)';
-        engineEl.classList.toggle('engine-ai', usedAi);
-        engineEl.classList.toggle('engine-fallback', !usedAi);
+        engineEl.textContent = '⚙️ Offline splitter';
+        engineEl.classList.remove('engine-ai');
+        engineEl.classList.add('engine-fallback');
 
         if (moments.length === 0) {
           setStatus('No moments found in that text. Try adding more detail or day headings.', true);
@@ -1224,6 +1495,11 @@ export class UIManager {
       if (!isRegistered(currentUser())) {
         setStatus('Please sign in to import your reflections.', true);
         this.showAuthModal('signin');
+        return;
+      }
+
+      if (needsEmailVerification(currentUser())) {
+        setStatus('Please verify your email before importing reflections.', true);
         return;
       }
 

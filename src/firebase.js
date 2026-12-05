@@ -4,6 +4,7 @@
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -33,6 +34,16 @@ if (isFirebaseConfigured) {
     app = initializeApp(firebaseConfig);
     db = getFirestore(app);
     auth = getAuth(app);
+
+    // App Check is opt-in via env var. Enforcement is enabled in the Firebase
+    // Console; without a site key the app keeps working in local/dev mode.
+    const appCheckSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
+    if (appCheckSiteKey) {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true
+      });
+    }
   } catch (error) {
     console.error('Firebase initialization failed; falling back to local storage.', error);
   }

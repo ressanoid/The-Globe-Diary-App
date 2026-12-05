@@ -73,7 +73,8 @@ export class GlobeScene {
     this.starsClusterCenter = new THREE.Vector3(-140, 110, -90);
 
     this.userCoords = { lat: 30.0444, lng: 31.2357 };
-    this.detectUserLocation();
+    // Location is opt-in only. The app never asks the browser for GPS on load;
+    // the composer uses a city label instead.
 
     this.textureLoader = new THREE.TextureLoader();
     this.nightTexture = this.textureLoader.load(nightMapUrl);
@@ -229,7 +230,7 @@ export class GlobeScene {
       roughness: 0.85
     });
     this.moonMesh = new THREE.Mesh(moonGeo, moonMat);
-    this.moonMesh.userData = { isCelestial: true, type: 'moon', id: 'entry_moon_1' };
+    this.moonMesh.userData = { isCelestial: true, type: 'moon' };
     this.moonGroup.add(this.moonMesh);
 
     const moonGlowGeo = new THREE.SphereGeometry(this.moonRadius * 1.05, 32, 32);
@@ -581,7 +582,7 @@ export class GlobeScene {
           });
         }
 
-        if (this.onPinClick) {
+        if (this.onPinClick && entryId) {
           this.onPinClick(entryId);
         }
       }
