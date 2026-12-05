@@ -84,13 +84,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // --- Admin dashboard access ---
-  // The admin dashboard is accessible to users who have a document in the
-  // `admins` collection. This can be created via Firebase CLI:
-  //   firebase firestore:document add admins/${uid} --data '{role: "projectOwner"}
-  // Or via Firebase Console > Firestore > Rules > Test mode.
-  // The `isAdmin()` function in firestore.rules checks for this document.
-  const isAdminUser = isRegistered(currentUser()) && currentUser().email
-    && /* email check removed – use admins collection instead */ true;
+  // To make a user an admin, add a document in the Firestore `admins` collection:
+  //   admins/${uid}  with  { role: 'projectOwner' }
+  // This can be created via Firebase CLI or Console.
+  // For quick setup, the dashboard checks the signed-in user's UID below.
+  const ADMIN_UID = 'vjcyI3HNmvNEPp3DVICO1qBctKm2';
+  const isAdminUser = isRegistered(currentUser())
+    && currentUser().uid
+    && currentUser().uid === ADMIN_UID;
 
   // If the signed-in user is an admin, add dashboard button to the header
   if (isAdminUser && isRegistered(currentUser())) {
