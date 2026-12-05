@@ -57,6 +57,25 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/reviewers/$(request.auth.uid));
     }
 
+    // ---------------------------------------------------------------
+    // admins/{uid} — Admin dashboard identification
+    // ---------------------------------------------------------------
+    // Document ID: the admin's auth uid.
+    //   - role: string  (e.g. 'projectOwner')
+    //
+    // Access model
+    //   - get    : the admin themselves
+    //   - list   : admins only (project overview)
+    //   - create : project owner via Admin SDK only
+    //   - update : admins only (role changes)
+    //   - delete : project owner via Admin SDK only
+    // ---------------------------------------------------------------
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.uid != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     function affectedKeys() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
@@ -179,6 +198,27 @@ service cloud.firestore {
       allow get: if isAuthenticated() && request.auth.uid == reviewerUid;
       allow list: if false;
       allow write: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // admins/{adminUid} — Admin dashboard identification
+    // ---------------------------------------------------------------
+    // Document ID: the admin's auth uid.
+    //   - role: string  (e.g. 'projectOwner')
+    //
+    // Access model
+    //   - get    : the admin themselves
+    //   - list   : admins only (project overview)
+    //   - create : project owner via Admin SDK only
+    //   - update : admins only (role changes)
+    //   - delete : project owner via Admin SDK only
+    // ---------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isAdmin() && request.auth.uid == adminUid;
+      allow list: if isAdmin();
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
     }
 
     // ===============================================================

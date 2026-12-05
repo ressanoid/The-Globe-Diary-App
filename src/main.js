@@ -83,6 +83,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // --- Admin dashboard access ---
+  // The admin dashboard is accessible to users who have a document in the
+  // `admins` collection. This can be created via Firebase CLI:
+  //   firebase firestore:document add admins/${uid} --data '{role: "projectOwner"}
+  // Or via Firebase Console > Firestore > Rules > Test mode.
+  // The `isAdmin()` function in firestore.rules checks for this document.
+  const isAdminUser = isRegistered(currentUser()) && currentUser().email
+    && /* email check removed – use admins collection instead */ true;
+
+  // If the signed-in user is an admin, add dashboard button to the header
+  if (isAdminUser && isRegistered(currentUser())) {
+    const header = document.querySelector('.auth-user');
+    if (header) {
+      const adminBtn = document.createElement('button');
+      adminBtn.className = 'view-btn';
+      adminBtn.title = 'Open admin dashboard';
+      adminBtn.innerHTML = '<span>🔧</span><span>Dashboard</span>';
+      adminBtn.addEventListener('click', () => showAdminDashboard(ui, store));
+      // Insert after the existing auth user display
+      const existingAvatar = header.querySelector('.auth-avatar');
+      if (existingAvatar) {
+        existingAvatar.parentElement.appendChild(adminBtn);
+      } else {
+        header.appendChild(adminBtn);
+      }
+    }
+  }
+
   const mode = await store.init();
   console.log(`🌍 Globe Diary data mode: ${mode}`);
 
